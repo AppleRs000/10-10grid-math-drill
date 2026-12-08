@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>100ます計算</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Hiragino Maru Gothic ProN","BIZ UDPGothic",Meiryo,sans-serif;background:#f4f8fb;color:#223;-webkit-text-size-adjust:100%}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation;border:2px solid #b8cbdc;background:#fff;border-radius:10px;padding:6px 14px}
+button:disabled,select:disabled{opacity:.45;cursor:default}
+select{border:2px solid #b8cbdc;background:#fff;border-radius:8px;padding:5px;font-size:16px}
+.primary{background:#1976d2;border-color:#1976d2;color:#fff;font-weight:bold}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:#fff;border-bottom:2px solid #d5e2ee}
+h1{font-size:18px;margin-right:auto}
+.tab.on{background:#223;border-color:#223;color:#fff}
+.view{display:none;padding:10px;max-width:1100px;margin:0 auto}
+.view.on{display:block}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;margin-bottom:8px}
+#timer{font-size:28px;font-weight:bold;font-variant-numeric:tabular-nums;min-width:90px;text-align:center}
+#board{display:flex;gap:16px;justify-content:center;align-items:flex-start}
+#gridwrap{container-type:inline-size;width:min(calc(100vw - 280px),calc(100vh - 140px),760px);width:min(calc(100vw - 280px),calc(100dvh - 140px),760px);min-width:300px}
+.grid{display:grid;grid-template-columns:repeat(11,1fr);border-top:2px solid #445;border-left:2px solid #445;background:#fff;user-select:none;-webkit-user-select:none}
+.c{aspect-ratio:1/.9;min-width:0;display:flex;align-items:center;justify-content:center;border-right:1px solid #667;border-bottom:1px solid #667;font-size:4cqw;position:relative;overflow:hidden}
+.h{background:#e3ecf4;font-weight:bold}
+.h.hl{background:#ffd54f}
+.a{cursor:pointer}
+.a.line{background:#fff8e1}
+.a.ok{background:#e8f5e9}
+.a.ng{background:#ffcdd2;color:#b00020}
+.a.cur{box-shadow:inset 0 0 0 3px #1976d2;background:#e3f2fd}
+.a.cur.ng{background:#ffcdd2}
+.a small{position:absolute;right:2px;bottom:0;font-size:2.2cqw;color:#1b5e20;font-weight:bold}
+.shake{animation:sh .25s}
+@keyframes sh{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+#pad{width:240px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#pad button{height:64px;font-size:28px;font-weight:bold}
+#pad .sm{font-size:17px}
+#kbar{display:none;position:sticky;top:0;z-index:5;background:#fff;border:2px solid #1976d2;border-radius:10px;padding:6px;gap:8px;align-items:center;justify-content:center;margin-bottom:8px}
+#q{font-size:24px;font-weight:bold;min-width:120px;text-align:right}
+#kin{width:130px;font-size:20px;padding:6px;border:2px solid #b8cbdc;border-radius:8px}
+body.kbd #kbar{display:flex}
+body.kbd #pad{display:none}
+body.kbd #gridwrap{width:min(100%,640px)}
+body.kbd.playing{padding-bottom:60vh}
+#msg{text-align:center;min-height:1.6em;margin-top:8px;font-weight:bold}
+@media (max-width:640px){
+  #board{flex-direction:column;align-items:center}
+  #gridwrap,body.kbd #gridwrap{width:100%;min-width:0}
+  #pad{width:100%;grid-template-columns:repeat(6,1fr);gap:5px}
+  #pad button{height:52px;padding:0}
+  body.playing header{display:none}
+}
+.card{background:#fff;border:2px solid #d5e2ee;border-radius:12px;padding:12px;max-width:640px;margin:0 auto}
+table.rank{width:100%;border-collapse:collapse}
+.rank th,.rank td{border:1px solid #99a;padding:6px;text-align:center;overflow-wrap:anywhere}
+.rank th{background:#e3ecf4}
+#modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;align-items:flex-start;justify-content:center;padding:8vh 12px}
+#modal.on{display:flex}
+#modal .card{width:100%;max-width:380px;text-align:center}
+#modal p{margin:8px 0}
+#nick{width:100%;font-size:18px;padding:8px;border:2px solid #b8cbdc;border-radius:8px;margin-bottom:8px}
+.big{font-size:26px;font-weight:bold}
+
+/* プリント（画面プレビューと印刷で共通） */
+.sheet{background:#fff;color:#000;width:186mm;margin:0 auto;padding-top:8mm;font-family:"UD デジタル 教科書体 NK-R","Klee","BIZ UDPGothic","Hiragino Maru Gothic ProN",sans-serif}
+.sheet h2{font-weight:normal;font-size:18pt}
+.sheet .name{text-align:right;margin:3mm 0 4mm;font-size:13pt}
+.sheet .name span{display:inline-block;width:65mm;border-bottom:1px solid #000}
+.sheet table{width:100%;border-collapse:collapse;table-layout:fixed}
+.sheet td{border:1px solid #000;text-align:center;height:14mm;font-size:16pt;padding:0}
+.sheet td.th{background:#eee;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet .foot{display:flex;justify-content:flex-end;align-items:flex-end;gap:2mm;margin-top:18mm;font-size:15pt;white-space:nowrap}
+.sheet .foot span{display:inline-block;width:24mm;border-bottom:1.5px solid #000}
+.sheet .foot b{font-weight:normal;margin-left:10mm}
+.sheet .note{font-size:11pt}
+#preview{overflow:auto;border:2px solid #d5e2ee;background:#fff;padding:0 6mm 8mm}
+#printArea{display:none}
+@media print{
+  @page{size:A4 portrait;margin:12mm}
+  body{background:#fff;padding:0!important}
+  body>*{display:none!important}
+  body>#printArea{display:block!important}
+  .page{break-after:page}
+  .page:last-child{break-after:auto}
+  #printArea h2{margin-bottom:2mm}
+  #printArea .rank td,#printArea .rank th{padding:1.2mm;font-size:12pt;color:#000}
+  #printArea .rank tr{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>100ます計算</h1>
+  <button class="tab on" data-v="play">ちょうせん</button>
+  <button class="tab" data-v="ranking">ランキング</button>
+  <button class="tab" data-v="print">プリント</button>
+</header>
+
+<main class="view on" id="v-play">
+  <div class="bar">
+    <select id="op" aria-label="計算の種類">
+      <option value="add">たし算</option>
+      <option value="sub">ひき算</option>
+      <option value="mul0">かけ算（0〜9）</option>
+      <option value="mul1">かけ算（1〜9）</option>
+    </select>
+    <select id="check" aria-label="答え合わせ">
+      <option value="end">答え合わせ：さいごに</option>
+      <option value="now">答え合わせ：その場で</option>
+    </select>
+    <select id="input" aria-label="入力方法">
+      <option value="pad">入力：電卓ボタン</option>
+      <option value="kbd">入力：端末キーボード</option>
+    </select>
+    <button class="primary" id="start">スタート</button>
+    <button id="stop" disabled>やめる</button>
+    <div id="timer">0:00</div>
+  </div>
+  <div id="kbar">
+    <div id="q">？</div>
+    <input id="kin" type="text" inputmode="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="数字を入力">
+  </div>
+  <div id="board">
+    <div id="gridwrap"><div class="grid" id="grid"></div></div>
+    <div id="pad"></div>
+  </div>
+  <div id="msg" aria-live="polite"></div>
+</main>
+
+<main class="view" id="v-ranking">
+  <div class="bar">
+    <select id="rop" aria-label="ランキングの種類"></select>
+    <button id="rprint" class="primary">この表を印刷</button>
+    <button id="rprintAll">全部印刷</button>
+    <button id="rclear">この表を消す</button>
+  </div>
+  <div class="card" id="rlist"></div>
+</main>
+
+<main class="view" id="v-print">
+  <div class="bar">
+    <select id="pop" aria-label="プリントの種類"></select>
+    <label><input type="checkbox" id="pans" checked> こたえも印刷</label>
+    <button id="pnew">問題を作りなおす</button>
+    <button id="pgo" class="primary">印刷</button>
+  </div>
+  <div id="preview"></div>
+</main>
+
+<div id="modal">
+  <div class="card">
+    <p class="big" id="rtitle"></p>
+    <p id="rbody"></p>
+    <div id="reg">
+      <p>ニックネーム（本名いがい）</p>
+      <input id="nick" maxlength="12" autocomplete="off">
+      <button class="primary" id="save">ランキングにのせる</button>
+    </div>
+    <p><button id="close">とじる</button></p>
+  </div>
+</div>
+
+<div id="printArea"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const OPS = {
+  add:  {name:'たし算', sign:'＋', f:(t,s)=>t+s},
+  sub:  {name:'ひき算', sign:'−', f:(t,s)=>t-s},
+  mul0: {name:'かけ算（0〜9）', sign:'×', f:(t,s)=>t*s},
+  mul1: {name:'かけ算（1〜9）', sign:'×', f:(t,s)=>t*s}
+};
+const range = (a,b) => Array.from({length:b-a+1},(_,i)=>a+i);
+function shuffle(a){
+  a = a.slice();
+  for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
+  return a;
+}
+function makeProblem(op){
+  let top, side;
+  if(op==='add'){ top=shuffle(range(0,10)).slice(0,10); side=shuffle(range(0,10)).slice(0,10); }
+  if(op==='sub'){ top=shuffle(range(10,20)).slice(0,10); side=shuffle(range(1,10)); }
+  if(op==='mul0'){ top=shuffle(range(0,9)); side=shuffle(range(0,9)); }
+  if(op==='mul1'){
+    const one = () => shuffle([...range(1,9), 1+Math.floor(Math.random()*9)]);
+    top=one(); side=one();
+  }
+  const ans = [];
+  side.forEach(s => top.forEach(t => ans.push(String(OPS[op].f(t,s)))));
+  return {op, top, side, ans};
+}
+
+/* ---------- ちょうせん ---------- */
+let P=null, vals=[], cur=0, fresh=true, playing=false, done=false, t0=0, tick=null, missed=new Set(), result=null;
+const cells=[], heads={top:[],side:[]};
+
+function buildGrid(){
+  const g=$('grid'); g.innerHTML='';
+  const add=(cls)=>{const d=document.createElement('div');d.className='c '+cls;g.appendChild(d);return d;};
+  heads.corner=add('h');
+  for(let c=0;c<10;c++) heads.top[c]=add('h');
+  for(let r=0;r<10;r++){
+    heads.side[r]=add('h');
+    for(let c=0;c<10;c++){
+      const i=r*10+c, d=add('a');
+      d.addEventListener('click',()=>select(i));
+      cells[i]=d;
+    }
+  }
+}
+function isNow(){ return $('check').value==='now'; }
+function filled(i){ return vals[i].length>=P.ans[i].length && (!isNow() || vals[i]===P.ans[i]); }
+function wrongNow(i){ return isNow() && vals[i].length>=P.ans[i].length && vals[i]!==P.ans[i]; }
+
+function render(){
+  const shown = playing||done;
+  heads.corner.textContent = OPS[$('op').value].sign;
+  for(let i=0;i<10;i++){
+    heads.top[i].textContent = shown ? P.top[i] : '？';
+    heads.side[i].textContent = shown ? P.side[i] : '？';
+    heads.top[i].classList.toggle('hl', playing && cur%10===i);
+    heads.side[i].classList.toggle('hl', playing && Math.floor(cur/10)===i);
+  }
+  cells.forEach((d,i)=>{
+    const v = shown ? vals[i] : '';
+    let cls='c a';
+    d.textContent=v;
+    if(playing){
+      if(i===cur) cls+=' cur';
+      else if(i%10===cur%10 || Math.floor(i/10)===Math.floor(cur/10)) cls+=' line';
+      if(wrongNow(i)) cls+=' ng';
+      else if(isNow() && filled(i) && i!==cur) cls+=' ok';
+    } else if(done){
+      if(v===P.ans[i]) cls+=' ok';
+      else { cls+=' ng'; const s=document.createElement('small'); s.textContent=P.ans[i]; d.appendChild(s); }
+    }
+    d.className=cls;
+  });
+  $('q').textContent = playing ? `${P.top[cur%10]} ${OPS[P.op].sign} ${P.side[Math.floor(cur/10)]} ＝` : '？';
+  $('kin').placeholder = playing && vals[cur] ? vals[cur] : '数字を入力';
+}
+function focusKbd(){
+  if($('input').value==='kbd' && playing) $('kin').focus({preventScroll:true});
+}
+function follow(){
+  if($('input').value!=='kbd') return;
+  const v=window.visualViewport, top=v?v.offsetTop:0, h=v?v.height:innerHeight;
+  const r=cells[cur].getBoundingClientRect();
+  if(r.top<top+70 || r.bottom>top+h-20) window.scrollBy(0, r.top-(top+h/2));
+}
+function shake(i){
+  const d=cells[i]; d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake');
+}
+function select(i){
+  if(!playing) return;
+  if(i!==cur){
+    if(wrongNow(cur)){ shake(cur); focusKbd(); return; }
+    if(isNow() && filled(i)){ focusKbd(); return; }
+    cur=i;
+  }
+  fresh=true; render(); focusKbd();
+}
+function digit(d){
+  if(!playing) return;
+  if(fresh && vals[cur].length>=P.ans[cur].length) vals[cur]='';
+  fresh=false;
+  vals[cur]+=d;
+  if(vals[cur].length>=P.ans[cur].length){
+    if(wrongNow(cur)){ missed.add(cur); fresh=true; $('msg').textContent='ちがうよ。もう一度！'; render(); shake(cur); return; }
+    $('msg').textContent='';
+    if(cells.every((_,i)=>filled(i))){ finish(); return; }
+    for(let k=1;k<100;k++){ const j=(cur+k)%100; if(!filled(j)){ cur=j; break; } }
+    fresh=true;
+  }
+  render(); follow();
+}
+function backspace(){
+  if(!playing) return;
+  if(vals[cur]){ vals[cur]=vals[cur].slice(0,-1); }
+  else if(cur>0 && !(isNow() && filled(cur-1))){ cur--; vals[cur]=''; }
+  fresh=false; render(); follow();
+}
+function move(n){
+  const j=cur+n;
+  if(playing && j>=0 && j<100){ select(j); follow(); }
+}
+const timeText = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const timeJa = s => `${Math.floor(s/60)}分${String(s%60).padStart(2,'0')}秒`;
+const elapsed = () => Math.floor((Date.now()-t0)/1000);
+function lock(on){
+  ['op','check','input','start'].forEach(id=>$(id).disabled=on);
+  document.querySelectorAll('.tab').forEach(b=>b.disabled=on);
+  $('stop').disabled=!on;
+  document.body.classList.toggle('playing',on);
+}
+function reset(){
+  clearInterval(tick); playing=false; done=false; lock(false);
+  P=makeProblem($('op').value); vals=Array(100).fill(''); cur=0; fresh=true; missed=new Set();
+  $('timer').textContent='0:00'; $('msg').textContent='スタートをおすと始まります';
+  render();
+}
+function start(){
+  reset(); playing=true; lock(true); $('start').blur();
+  $('msg').textContent=''; $('kin').value=''; kLast='';
+  t0=Date.now();
+  tick=setInterval(()=>$('timer').textContent=timeText(elapsed()),200);
+  render(); focusKbd();
+}
+function finish(){
+  const sec=elapsed();
+  clearInterval(tick); playing=false; done=true; lock(false);
+  $('timer').textContent=timeText(sec); $('kin').blur();
+  /* その場モードは「一度でもまちがえたマス」を減点 */
+  const score = isNow() ? 100-missed.size : P.ans.filter((a,i)=>vals[i]===a).length;
+  const perfect = score===100;
+  result={op:P.op, sec, saved:false};
+  $('rtitle').textContent = perfect ? '🎉 まんてん！' : 'おつかれさま！';
+  $('rbody').textContent = `点数 ${score}点　タイム ${timeJa(sec)}`;
+  $('msg').textContent = $('rbody').textContent;
+  $('reg').style.display = perfect ? 'block' : 'none';
+  $('nick').value='';
+  $('modal').classList.add('on');
+  render();
+}
+
+/* ---------- 入力 ---------- */
+[1,2,3,4,5,6,7,8,9,'←',0,'→'].forEach(k=>{
+  const b=document.createElement('button'); b.textContent=k; b.dataset.k=k; $('pad').appendChild(b);
+});
+const del=document.createElement('button');
+del.textContent='1文字けす'; del.className='sm'; del.dataset.k='del'; del.style.gridColumn='1 / -1';
+$('pad').appendChild(del);
+$('pad').addEventListener('click',e=>{
+  const k=e.target.dataset.k; if(k===undefined) return;
+  if(k==='del') backspace(); else if(k==='←') move(-1); else if(k==='→') move(1); else digit(k);
+  e.target.blur();
+});
+const half = s => s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+const ARROWS={ArrowLeft:-1,ArrowRight:1,ArrowUp:-10,ArrowDown:10,Enter:1};
+document.addEventListener('keydown',e=>{
+  if(!playing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const inKin = e.target===$('kin');
+  if(e.key in ARROWS){ if(!e.isComposing){ e.preventDefault(); move(ARROWS[e.key]); } return; }
+  if(e.key==='Backspace'){ if(!inKin || !$('kin').value){ e.preventDefault(); backspace(); } return; }
+  if(inKin) return;
+  let k=half(e.key);
+  const m=/^(?:Digit|Numpad)(\d)$/.exec(e.code);
+  if(e.key==='Process' && m) k=m[1];
+  if(/^\d$/.test(k)){ e.preventDefault(); digit(k); }
+});
+/* 端末キーボード（フリック・全角数字・変換中の入力に対応） */
+let kLast='';
+function clearKin(){ $('kin').value=''; kLast=''; }
+$('kin').addEventListener('input',e=>{
+  const s=half($('kin').value).replace(/\D/g,'');
+  if(s.startsWith(kLast)) [...s.slice(kLast.length)].forEach(digit);
+  else if(kLast.startsWith(s)) for(let i=s.length;i<kLast.length;i++) backspace();
+  else [...s].forEach(digit);
+  kLast=s;
+  if(!e.isComposing) clearKin();
+});
+$('kin').addEventListener('compositionend',clearKin);
+$('kin').addEventListener('beforeinput',e=>{
+  if(e.inputType==='deleteContentBackward' && !$('kin').value){ e.preventDefault(); backspace(); }
+});
+
+$('start').onclick=start;
+$('stop').onclick=()=>{ if(confirm('やめますか？')) reset(); };
+$('op').onchange=reset;
+$('check').onchange=reset;
+$('input').onchange=()=>{ document.body.classList.toggle('kbd',$('input').value==='kbd'); reset(); };
+
+/* ---------- ランキング ---------- */
+const KEY='hyakumasu-ranking';
+let memory={};
+function load(){ try{ memory=JSON.parse(localStorage.getItem(KEY))||memory; }catch(e){} return memory; }
+function store(d){ memory=d; try{ localStorage.setItem(KEY,JSON.stringify(d)); }catch(e){ alert('この端末では記録を保存できません'); } }
+const esc = s => s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function ranked(op){
+  const list=(load()[op]||[]).slice().sort((a,b)=>a.sec-b.sec);
+  let rank=0;
+  return list.map((e,i)=>{ if(i===0 || e.sec!==list[i-1].sec) rank=i+1; return {...e,rank}; });
+}
+function rankTable(op,withDelete){
+  const list=ranked(op);
+  if(!list.length) return '<p style="text-align:center">まだ記録がありません</p>';
+  return '<table class="rank"><tr><th>順位</th><th>ニックネーム</th><th>タイム</th><th>日付</th>'+(withDelete?'<th></th>':'')+'</tr>'+
+    list.map(e=>`<tr><td>${e.rank}位</td><td>${esc(e.name)}</td><td>${timeJa(e.sec)}</td><td>${esc(e.date)}</td>`+
+      (withDelete?`<td><button data-id="${esc(e.id)}">消す</button></td>`:'')+'</tr>').join('')+'</table>';
+}
+function showRank(){ $('rlist').innerHTML=rankTable($('rop').value,true); }
+$('save').onclick=()=>{
+  const name=$('nick').value.trim();
+  if(!name){ $('nick').focus(); return; }
+  if(!result || result.saved) return;
+  const d=load(), now=new Date();
+  (d[result.op]=d[result.op]||[]).push({id:String(now.getTime()),name,sec:result.sec,date:`${now.getMonth()+1}/${now.getDate()}`});
+  store(d); result.saved=true;
+  $('modal').classList.remove('on');
+  $('rop').value=result.op; show('ranking');
+};
+$('close').onclick=()=>$('modal').classList.remove('on');
+$('rop').onchange=showRank;
+$('rlist').onclick=e=>{
+  const id=e.target.dataset.id;
+  if(!id || !confirm('この記録を消しますか？')) return;
+  const d=load(), op=$('rop').value;
+  d[op]=d[op].filter(x=>x.id!==id); store(d); showRank();
+};
+$('rclear').onclick=()=>{
+  if(!confirm(`${OPS[$('rop').value].name}のランキングを全部消しますか？`)) return;
+  const d=load(); delete d[$('rop').value]; store(d); showRank();
+};
+function printRank(ops){
+  $('printArea').innerHTML=ops.map(op=>`<div class="page"><h2>100ます計算ランキング（${OPS[op].name}）</h2>${rankTable(op,false)}</div>`).join('');
+  prepared=true; window.print();
+}
+$('rprint').onclick=()=>printRank([$('rop').value]);
+$('rprintAll').onclick=()=>printRank(Object.keys(OPS));
+
+/* ---------- プリント ---------- */
+let sheet=null, prepared=false;
+function sheetHTML(p,answers){
+  const o=OPS[p.op], title=o.name.replace(/（.*）/,'');
+  let rows=`<tr><td class="th">${o.sign}</td>${p.top.map(t=>`<td class="th">${t}</td>`).join('')}</tr>`;
+  p.side.forEach((s,r)=>{
+    rows+=`<tr><td class="th">${s}</td>${p.top.map((_,c)=>`<td>${answers?p.ans[r*10+c]:''}</td>`).join('')}</tr>`;
+  });
+  return `<div class="page sheet"><h2>100ます計算プリント（${title}）${answers?'　こたえ':''}</h2>`+
+    (p.op==='sub'?'<p class="note">上の数 − 横の数</p>':'')+
+    (answers?'<div class="name">&nbsp;</div>':'<div class="name">名前：<span></span></div>')+
+    `<table>${rows}</table>`+
+    (answers?'':'<div class="foot">点数：<span></span>点<b>タイム：</b><span></span>分<span></span>秒</div>')+'</div>';
+}
+function sheets(){ return sheetHTML(sheet,false)+($('pans').checked?sheetHTML(sheet,true):''); }
+function newSheet(){ sheet=makeProblem($('pop').value); $('preview').innerHTML=sheets(); }
+$('pop').onchange=newSheet;
+$('pnew').onclick=newSheet;
+$('pans').onchange=()=>$('preview').innerHTML=sheets();
+$('pgo').onclick=()=>{ $('printArea').innerHTML=sheets(); prepared=true; window.print(); };
+
+/* ---------- 画面切りかえ ---------- */
+function show(v){
+  document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));
+  document.querySelectorAll('.tab').forEach(e=>e.classList.toggle('on',e.dataset.v===v));
+  if(v==='ranking') showRank();
+  if(v==='print' && !sheet) newSheet();
+  window.scrollTo(0,0);
+}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.v));
+/* ブラウザのメニューから印刷したときも、開いている画面に合わせる */
+window.addEventListener('beforeprint',()=>{
+  if(prepared) return;
+  $('printArea').innerHTML='';
+  if($('v-print').classList.contains('on')) $('printArea').innerHTML=sheets();
+  else if($('v-ranking').classList.contains('on')) $('printArea').innerHTML=`<div class="page"><h2>100ます計算ランキング（${OPS[$('rop').value].name}）</h2>${rankTable($('rop').value,false)}</div>`;
+});
+window.addEventListener('afterprint',()=>prepared=false);
+window.addEventListener('beforeunload',e=>{ if(playing){ e.preventDefault(); e.returnValue=''; } });
+
+['rop','pop'].forEach(id=>$(id).innerHTML=Object.entries(OPS).map(([k,o])=>`<option value="${k}">${o.name}</option>`).join(''));
+buildGrid();
+reset();
+</script>
+</body>
+</html>
