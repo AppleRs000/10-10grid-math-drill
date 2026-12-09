@@ -18,6 +18,7 @@ h1{font-size:18px;margin-right:auto}
 .view{display:none;padding:10px;max-width:1100px;margin:0 auto}
 .view.on{display:block}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;margin-bottom:8px}
+#timer.hurry{color:#d32f2f}
 #timer{font-size:28px;font-weight:bold;font-variant-numeric:tabular-nums;min-width:90px;text-align:center}
 #board{display:flex;gap:16px;justify-content:center;align-items:flex-start}
 #gridwrap{container-type:inline-size;width:min(calc(100vw - 280px),calc(100vh - 140px),760px);width:min(calc(100vw - 280px),calc(100dvh - 140px),760px);min-width:300px}
@@ -115,7 +116,10 @@ table.rank{width:100%;border-collapse:collapse}
       <option value="pad">入力：電卓ボタン</option>
       <option value="kbd">入力：端末キーボード</option>
     </select>
-    <button class="primary" id="start">スタート</button>
+    <select id="limit" aria-label="タイマー">
+      <option value="0">タイマー：オフ</option>
+    </select>
+    <button class="primary" id="start">始める</button>
     <button id="stop" disabled>やめる</button>
     <div id="timer">0:00</div>
   </div>
@@ -155,12 +159,17 @@ table.rank{width:100%;border-collapse:collapse}
   <div class="card">
     <p class="big" id="rtitle"></p>
     <p id="rbody"></p>
+    <div id="ask">
+      <p>ランキングに登録しますか？</p>
+      <button class="primary" id="yes">登録する</button>
+      <button class="no">登録しない</button>
+    </div>
     <div id="reg">
       <p>ニックネーム（本名いがい）</p>
       <input id="nick" maxlength="12" autocomplete="off">
       <button class="primary" id="save">ランキングにのせる</button>
+      <p><button class="no">登録しない</button></p>
     </div>
-    <p><button id="close">とじる</button></p>
   </div>
 </div>
 
@@ -269,6 +278,7 @@ function select(i){
 }
 function digit(d){
   if(!playing) return;
+  if(timeUp()){ finish(); return; }
   if(stuck || (fresh && vals[cur].length>=P.ans[cur].length)) vals[cur]='';
   stuck=false;
   fresh=false;
@@ -296,8 +306,16 @@ function move(n){
 const timeText = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 const timeJa = s => `${Math.floor(s/60)}分${String(s%60).padStart(2,'0')}秒`;
 const elapsed = () => Math.floor((Date.now()-t0)/1000);
+const limitSec = () => Number($('limit').value)*60;
+const timeUp = () => limitSec()>0 && Date.now()-t0>=limitSec()*1000;
+/* タイマーがオンのときは残り時間、オフのときはかかった時間 */
+function showTime(sec){
+  const left = limitSec()-sec;
+  $('timer').textContent = timeText(limitSec() ? left : sec);
+  $('timer').classList.toggle('hurry', playing && limitSec()>0 && left<=30);
+}
 function lock(on){
-  ['op','check','input','start'].forEach(id=>$(id).disabled=on);
+  ['op','check','input','limit','start'].forEach(id=>$(id).disabled=on);
   document.querySelectorAll('.tab').forEach(b=>b.disabled=on);
   $('stop').disabled=!on;
   document.body.classList.toggle('playing',on);
@@ -305,28 +323,28 @@ function lock(on){
 function reset(){
   clearInterval(tick); playing=false; done=false; lock(false);
   P=makeProblem($('op').value); vals=Array(100).fill(''); cur=0; fresh=true; missed=new Set(); stuck=false;
-  $('timer').textContent='0:00'; $('msg').textContent='スタートをおすと始まります';
+  showTime(0); $('msg').textContent='「始める」ボタンか Enterキーで始まります';
   render();
 }
 function start(){
   reset(); playing=true; lock(true); $('start').blur();
   $('msg').textContent=''; $('kin').value=''; kLast='';
   t0=Date.now();
-  tick=setInterval(()=>$('timer').textContent=timeText(elapsed()),200);
+  tick=setInterval(()=>{ if(timeUp()) finish(); else showTime(elapsed()); },200);
   render(); focusKbd();
 }
 function finish(){
-  const sec=elapsed();
+  if(!playing) return;
+  const over=timeUp(), sec = over ? limitSec() : elapsed();
   clearInterval(tick); playing=false; done=true; lock(false);
-  $('timer').textContent=timeText(sec); $('kin').blur();
-  /* その場モードは「一度でもまちがえたマス」を減点 */
-  const score = isNow() ? 100-missed.size : P.ans.filter((a,i)=>vals[i]===a).length;
-  const perfect = score===100;
-  result={op:P.op, sec, score, saved:false};
-  $('rtitle').textContent = perfect ? '🎉 まんてん！' : 'おつかれさま！';
-  $('rbody').textContent = `点数 ${score}点　タイム ${timeJa(sec)}` + (score<RANK_MIN ? `（${RANK_MIN}点以上でランキングにのれるよ）` : '');
+  showTime(sec); $('kin').blur(); if(document.activeElement) document.activeElement.blur();
+  /* 正しく入力したマスが1点。その場モードは一度でもまちがえたマスを数えない */
+  const score = P.ans.filter((a,i)=>vals[i]===a && !(isNow() && missed.has(i))).length;
+  result={op:P.op, sec, score, limit:limitSec(), saved:false};
+  $('rtitle').textContent = score===100 ? '🎉 まんてん！' : over ? '⏰ 時間切れ！' : 'おつかれさま！';
+  $('rbody').textContent = `点数 ${score}点　タイム ${timeJa(sec)}`;
   $('msg').textContent = $('rbody').textContent;
-  $('reg').style.display = score>=RANK_MIN ? 'block' : 'none';
+  $('ask').style.display='block'; $('reg').style.display='none';
   $('nick').value='';
   $('modal').classList.add('on');
   render();
@@ -347,6 +365,11 @@ $('pad').addEventListener('click',e=>{
 const half = s => s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
 const ARROWS={ArrowLeft:-1,ArrowRight:1,ArrowUp:-10,ArrowDown:10,Enter:1};
 document.addEventListener('keydown',e=>{
+  if(!playing && e.key==='Enter' && !e.repeat && !e.isComposing && e.keyCode!==229 &&
+     $('v-play').classList.contains('on') && !$('modal').classList.contains('on') &&
+     !(e.target.tagName==='BUTTON' && !e.target.classList.contains('tab'))){
+    e.preventDefault(); e.target.blur(); start(); return;
+  }
   if(!playing || e.ctrlKey || e.metaKey || e.altKey) return;
   const inKin = e.target===$('kin');
   if(e.key in ARROWS){ if(!e.isComposing && e.keyCode!==229){ e.preventDefault(); move(ARROWS[e.key]); } return; }
@@ -377,11 +400,11 @@ $('start').onclick=start;
 $('stop').onclick=()=>{ if(confirm('やめますか？')) reset(); };
 $('op').onchange=reset;
 $('check').onchange=reset;
+$('limit').onchange=reset;
 $('input').onchange=()=>{ document.body.classList.toggle('kbd',$('input').value==='kbd'); reset(); };
 
 /* ---------- ランキング ---------- */
 const KEY='hyakumasu-ranking';
-const RANK_MIN=90; /* この点数以上でランキングに登録できる */
 let memory={};
 function load(){ try{ memory=JSON.parse(localStorage.getItem(KEY))||memory; }catch(e){} return memory; }
 function store(d){ memory=d; try{ localStorage.setItem(KEY,JSON.stringify(d)); }catch(e){ alert('この端末では記録を保存できません'); } }
@@ -394,8 +417,8 @@ function ranked(op){
 function rankTable(op,withDelete){
   const list=ranked(op);
   if(!list.length) return '<p style="text-align:center">まだ記録がありません</p>';
-  return '<table class="rank"><tr><th>順位</th><th>ニックネーム</th><th>点数</th><th>タイム</th><th>日付</th>'+(withDelete?'<th></th>':'')+'</tr>'+
-    list.map(e=>`<tr><td>${e.rank}位</td><td>${esc(e.name)}</td><td>${Number(e.score)}点</td><td>${timeJa(e.sec)}</td><td>${esc(e.date)}</td>`+
+  return '<table class="rank"><tr><th>順位</th><th>ニックネーム</th><th>点数</th><th>タイム</th><th>制限時間</th><th>日付</th>'+(withDelete?'<th></th>':'')+'</tr>'+
+    list.map(e=>`<tr><td>${e.rank}位</td><td>${esc(e.name)}</td><td>${Number(e.score)}点</td><td>${timeJa(e.sec)}</td><td>${e.limit ? Number(e.limit)/60+'分' : 'なし'}</td><td>${esc(e.date)}</td>`+
       (withDelete?`<td><button data-id="${esc(e.id)}">消す</button></td>`:'')+'</tr>').join('')+'</table>';
 }
 function showRank(){ $('rlist').innerHTML=rankTable($('rop').value,true); }
@@ -404,12 +427,16 @@ $('save').onclick=()=>{
   if(!name){ $('nick').focus(); return; }
   if(!result || result.saved) return;
   const d=load(), now=new Date();
-  (d[result.op]=d[result.op]||[]).push({id:String(now.getTime()),name,score:result.score,sec:result.sec,date:`${now.getMonth()+1}/${now.getDate()}`});
+  (d[result.op]=d[result.op]||[]).push({id:String(now.getTime()),name,score:result.score,sec:result.sec,limit:result.limit,date:`${now.getMonth()+1}/${now.getDate()}`});
   store(d); result.saved=true;
   $('modal').classList.remove('on');
   $('rop').value=result.op; show('ranking');
 };
-$('close').onclick=()=>$('modal').classList.remove('on');
+$('yes').onclick=()=>{ $('ask').style.display='none'; $('reg').style.display='block'; $('nick').focus(); };
+document.querySelectorAll('.no').forEach(b=>b.onclick=()=>{ b.blur(); $('modal').classList.remove('on'); });
+$('nick').addEventListener('keydown',e=>{
+  if(e.key==='Enter' && !e.isComposing && e.keyCode!==229){ e.preventDefault(); $('save').click(); }
+});
 $('rop').onchange=showRank;
 $('rlist').onclick=e=>{
   const id=e.target.dataset.id;
@@ -468,6 +495,7 @@ window.addEventListener('beforeprint',()=>{
 window.addEventListener('afterprint',()=>prepared=false);
 window.addEventListener('beforeunload',e=>{ if(playing){ e.preventDefault(); e.returnValue=''; } });
 
+range(3,10).forEach(m=>$('limit').add(new Option(`タイマー：${m}分`,m)));
 ['rop','pop'].forEach(id=>$(id).innerHTML=Object.entries(OPS).map(([k,o])=>`<option value="${k}">${o.name}</option>`).join(''));
 buildGrid();
 reset();
