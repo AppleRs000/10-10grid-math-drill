@@ -322,11 +322,11 @@ function finish(){
   /* その場モードは「一度でもまちがえたマス」を減点 */
   const score = isNow() ? 100-missed.size : P.ans.filter((a,i)=>vals[i]===a).length;
   const perfect = score===100;
-  result={op:P.op, sec, saved:false};
+  result={op:P.op, sec, score, saved:false};
   $('rtitle').textContent = perfect ? '🎉 まんてん！' : 'おつかれさま！';
-  $('rbody').textContent = `点数 ${score}点　タイム ${timeJa(sec)}`;
+  $('rbody').textContent = `点数 ${score}点　タイム ${timeJa(sec)}` + (score<RANK_MIN ? `（${RANK_MIN}点以上でランキングにのれるよ）` : '');
   $('msg').textContent = $('rbody').textContent;
-  $('reg').style.display = perfect ? 'block' : 'none';
+  $('reg').style.display = score>=RANK_MIN ? 'block' : 'none';
   $('nick').value='';
   $('modal').classList.add('on');
   render();
@@ -381,20 +381,21 @@ $('input').onchange=()=>{ document.body.classList.toggle('kbd',$('input').value=
 
 /* ---------- ランキング ---------- */
 const KEY='hyakumasu-ranking';
+const RANK_MIN=90; /* この点数以上でランキングに登録できる */
 let memory={};
 function load(){ try{ memory=JSON.parse(localStorage.getItem(KEY))||memory; }catch(e){} return memory; }
 function store(d){ memory=d; try{ localStorage.setItem(KEY,JSON.stringify(d)); }catch(e){ alert('この端末では記録を保存できません'); } }
 const esc = s => s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function ranked(op){
-  const list=(load()[op]||[]).slice().sort((a,b)=>a.sec-b.sec);
+  const list=(load()[op]||[]).map(e=>({...e,score:e.score??100})).sort((a,b)=>b.score-a.score || a.sec-b.sec);
   let rank=0;
-  return list.map((e,i)=>{ if(i===0 || e.sec!==list[i-1].sec) rank=i+1; return {...e,rank}; });
+  return list.map((e,i)=>{ if(i===0 || e.score!==list[i-1].score || e.sec!==list[i-1].sec) rank=i+1; return {...e,rank}; });
 }
 function rankTable(op,withDelete){
   const list=ranked(op);
   if(!list.length) return '<p style="text-align:center">まだ記録がありません</p>';
-  return '<table class="rank"><tr><th>順位</th><th>ニックネーム</th><th>タイム</th><th>日付</th>'+(withDelete?'<th></th>':'')+'</tr>'+
-    list.map(e=>`<tr><td>${e.rank}位</td><td>${esc(e.name)}</td><td>${timeJa(e.sec)}</td><td>${esc(e.date)}</td>`+
+  return '<table class="rank"><tr><th>順位</th><th>ニックネーム</th><th>点数</th><th>タイム</th><th>日付</th>'+(withDelete?'<th></th>':'')+'</tr>'+
+    list.map(e=>`<tr><td>${e.rank}位</td><td>${esc(e.name)}</td><td>${Number(e.score)}点</td><td>${timeJa(e.sec)}</td><td>${esc(e.date)}</td>`+
       (withDelete?`<td><button data-id="${esc(e.id)}">消す</button></td>`:'')+'</tr>').join('')+'</table>';
 }
 function showRank(){ $('rlist').innerHTML=rankTable($('rop').value,true); }
@@ -403,7 +404,7 @@ $('save').onclick=()=>{
   if(!name){ $('nick').focus(); return; }
   if(!result || result.saved) return;
   const d=load(), now=new Date();
-  (d[result.op]=d[result.op]||[]).push({id:String(now.getTime()),name,sec:result.sec,date:`${now.getMonth()+1}/${now.getDate()}`});
+  (d[result.op]=d[result.op]||[]).push({id:String(now.getTime()),name,score:result.score,sec:result.sec,date:`${now.getMonth()+1}/${now.getDate()}`});
   store(d); result.saved=true;
   $('modal').classList.remove('on');
   $('rop').value=result.op; show('ranking');
