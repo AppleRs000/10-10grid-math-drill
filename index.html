@@ -37,7 +37,8 @@ h1{font-size:18px;margin-right:auto}
 #pad{width:240px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 #pad button{height:64px;font-size:28px;font-weight:bold}
 #pad .sm{font-size:17px}
-#kbar{display:none;position:sticky;top:0;z-index:5;background:#fff;border:2px solid #1976d2;border-radius:10px;padding:6px;gap:8px;align-items:center;justify-content:center;margin-bottom:8px}
+#kbar{display:none;flex-wrap:wrap;position:sticky;top:0;z-index:5;background:#fff;border:2px solid #1976d2;border-radius:10px;padding:6px;gap:8px;align-items:center;justify-content:center;margin-bottom:8px}
+#imehint{width:100%;text-align:center;font-size:14px;color:#b00020;font-weight:bold}
 #q{font-size:24px;font-weight:bold;min-width:120px;text-align:right}
 #kin{width:130px;font-size:20px;padding:6px;border:2px solid #b8cbdc;border-radius:8px}
 body.kbd #kbar{display:flex}
@@ -120,7 +121,8 @@ table.rank{width:100%;border-collapse:collapse}
   </div>
   <div id="kbar">
     <div id="q">？</div>
-    <input id="kin" type="text" inputmode="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="数字を入力">
+    <input id="kin" type="tel" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="数字を入力">
+    <div id="imehint">⚠ 日本語入力はオフにして、英数（数字）で入力しましょう</div>
   </div>
   <div id="board">
     <div id="gridwrap"><div class="grid" id="grid"></div></div>
@@ -193,7 +195,7 @@ function makeProblem(op){
 }
 
 /* ---------- ちょうせん ---------- */
-let P=null, vals=[], cur=0, fresh=true, playing=false, done=false, t0=0, tick=null, missed=new Set(), result=null;
+let P=null, vals=[], cur=0, fresh=true, playing=false, done=false, t0=0, tick=null, missed=new Set(), stuck=false, result=null;
 const cells=[], heads={top:[],side:[]};
 
 function buildGrid(){
@@ -212,7 +214,10 @@ function buildGrid(){
 }
 function isNow(){ return $('check').value==='now'; }
 function filled(i){ return vals[i].length>=P.ans[i].length && (!isNow() || vals[i]===P.ans[i]); }
-function wrongNow(i){ return isNow() && vals[i].length>=P.ans[i].length && vals[i]!==P.ans[i]; }
+/* 打ったとちゅうで答えとちがう、または足りないまま移動しようとしたら「まちがい」 */
+function wrongNow(i){ return isNow() && vals[i]!=='' && (!P.ans[i].startsWith(vals[i]) || (i===cur && stuck)); }
+function incomplete(i){ return isNow() && vals[i]!=='' && !filled(i); }
+function markWrong(){ missed.add(cur); stuck=true; fresh=true; $('msg').textContent='ちがうよ。もう一度！'; render(); shake(cur); }
 
 function render(){
   const shown = playing||done;
@@ -256,7 +261,7 @@ function shake(i){
 function select(i){
   if(!playing) return;
   if(i!==cur){
-    if(wrongNow(cur)){ shake(cur); focusKbd(); return; }
+    if(incomplete(cur)){ markWrong(); focusKbd(); return; }
     if(isNow() && filled(i)){ focusKbd(); return; }
     cur=i;
   }
@@ -264,11 +269,12 @@ function select(i){
 }
 function digit(d){
   if(!playing) return;
-  if(fresh && vals[cur].length>=P.ans[cur].length) vals[cur]='';
+  if(stuck || (fresh && vals[cur].length>=P.ans[cur].length)) vals[cur]='';
+  stuck=false;
   fresh=false;
   vals[cur]+=d;
+  if(wrongNow(cur)){ markWrong(); return; }
   if(vals[cur].length>=P.ans[cur].length){
-    if(wrongNow(cur)){ missed.add(cur); fresh=true; $('msg').textContent='ちがうよ。もう一度！'; render(); shake(cur); return; }
     $('msg').textContent='';
     if(cells.every((_,i)=>filled(i))){ finish(); return; }
     for(let k=1;k<100;k++){ const j=(cur+k)%100; if(!filled(j)){ cur=j; break; } }
@@ -278,6 +284,7 @@ function digit(d){
 }
 function backspace(){
   if(!playing) return;
+  stuck=false;
   if(vals[cur]){ vals[cur]=vals[cur].slice(0,-1); }
   else if(cur>0 && !(isNow() && filled(cur-1))){ cur--; vals[cur]=''; }
   fresh=false; render(); follow();
@@ -297,7 +304,7 @@ function lock(on){
 }
 function reset(){
   clearInterval(tick); playing=false; done=false; lock(false);
-  P=makeProblem($('op').value); vals=Array(100).fill(''); cur=0; fresh=true; missed=new Set();
+  P=makeProblem($('op').value); vals=Array(100).fill(''); cur=0; fresh=true; missed=new Set(); stuck=false;
   $('timer').textContent='0:00'; $('msg').textContent='スタートをおすと始まります';
   render();
 }
@@ -342,7 +349,7 @@ const ARROWS={ArrowLeft:-1,ArrowRight:1,ArrowUp:-10,ArrowDown:10,Enter:1};
 document.addEventListener('keydown',e=>{
   if(!playing || e.ctrlKey || e.metaKey || e.altKey) return;
   const inKin = e.target===$('kin');
-  if(e.key in ARROWS){ if(!e.isComposing){ e.preventDefault(); move(ARROWS[e.key]); } return; }
+  if(e.key in ARROWS){ if(!e.isComposing && e.keyCode!==229){ e.preventDefault(); move(ARROWS[e.key]); } return; }
   if(e.key==='Backspace'){ if(!inKin || !$('kin').value){ e.preventDefault(); backspace(); } return; }
   if(inKin) return;
   let k=half(e.key);
