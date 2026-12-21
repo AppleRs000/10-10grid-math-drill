@@ -79,6 +79,15 @@ table.rank{width:100%;border-collapse:collapse}
 .sheet .note{font-size:11pt}
 #preview{overflow:auto;border:2px solid #d5e2ee;background:#fff;padding:0 6mm 8mm}
 #printArea{display:none}
+#pdfBox{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-start;justify-content:center;padding:8vh 12px}
+#pdfBox[hidden]{display:none}
+#pdfBox .card{width:100%;max-width:380px;text-align:center}
+#pdfBox p{margin:10px 0}
+.homenote{text-align:center;font-size:14px;color:#555;margin-bottom:8px}
+/* PDFをつくるあいだだけ、印刷のときと同じ見た目で、画面の外に紙をならべる */
+body.pdfmode #printArea{display:block;position:absolute;left:-10000px;top:0;width:186mm}
+body.pdfmode #printArea h2{margin-bottom:2mm}
+body.pdfmode #printArea .rank td,body.pdfmode #printArea .rank th{padding:1.2mm;font-size:12pt;color:#000}
 @media print{
   @page{size:A4 portrait;margin:12mm}
   body{background:#fff;padding:0!important}
@@ -174,6 +183,14 @@ table.rank{width:100%;border-collapse:collapse}
 </div>
 
 <div id="printArea"></div>
+
+<div id="pdfBox" hidden>
+  <div class="card">
+    <p id="pdfMsg"></p>
+    <p><button class="primary" id="pdfShare">🖨 プリント画面を開く</button></p>
+    <p><button id="pdfClose">閉じる</button></p>
+  </div>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -403,6 +420,166 @@ $('check').onchange=reset;
 $('limit').onchange=reset;
 $('input').onchange=()=>{ document.body.classList.toggle('kbd',$('input').value==='kbd'); reset(); };
 
+/* ---------- ホーム画面のアプリ（iPhone・iPad）用：印刷するものをPDFにして、共有画面から印刷する ----------
+   ホーム画面から開いたアプリでは、印刷の画面がうまく開かないことがある。
+   そこで、印刷用の紙を1枚ずつ絵にして、A4たてのPDFにまとめ、共有画面の「プリント」から印刷できるようにする。 */
+function isHomeApp(){ try{ return navigator.standalone===true; }catch(e){ return false; } }
+const PDF_DPI=200;
+let pdfFile=null, pdfJob=0;
+function doPrint(name){
+  if(isHomeApp()){ makePdf(name); return; }
+  prepared=true; window.print();
+}
+const num = v => { const n=parseFloat(v); return isFinite(n)?n:0; };
+const clearColor = c => !c || c==='transparent' || /^rgba\(.*,\s*0\)$/.test(c);
+function rrPath(g,x,y,w,h,r){
+  r=Math.min(r,w/2,h/2);
+  g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath();
+}
+/* 背景と、まわりの線 */
+function paintBox(g,node,cs,r){
+  const x=r.left,y=r.top,w=r.width,h=r.height;
+  const side=['Top','Right','Bottom','Left'].map(s=>({w:num(cs['border'+s+'Width']),st:cs['border'+s+'Style'],c:cs['border'+s+'Color']}));
+  const rad=cs.borderTopLeftRadius, rr=/%$/.test(rad)?Math.min(w,h)*num(rad)/100:num(rad);
+  if(!clearColor(cs.backgroundColor)){ g.fillStyle=cs.backgroundColor; if(rr>0){ rrPath(g,x,y,w,h,rr); g.fill(); } else g.fillRect(x,y,w,h); }
+  /* 表のます：となりあう線は、境目の上に1本だけ引く */
+  let collapse=false;
+  if(cs.display==='table-cell'){ const t=node.closest('table'); collapse=!!t && getComputedStyle(t).borderCollapse==='collapse'; }
+  side.forEach((b,i)=>{
+    if(b.w<=0||b.st==='none'||b.st==='hidden') return;
+    if(b.st==='solid'||b.st==='double'){
+      g.fillStyle=b.c;
+      if(collapse){
+        const wt=side[0].w,wr=side[1].w,wb=side[2].w,wl=side[3].w;
+        if(i===0) g.fillRect(x-wl/2,y-wt/2,w+wl/2+wr/2,wt); else if(i===2) g.fillRect(x-wl/2,y+h-wb/2,w+wl/2+wr/2,wb);
+        else if(i===1) g.fillRect(x+w-wr/2,y-wt/2,wr,h+wt/2+wb/2); else g.fillRect(x-wl/2,y-wt/2,wl,h+wt/2+wb/2);
+      } else if(i===0) g.fillRect(x,y,w,b.w); else if(i===2) g.fillRect(x,y+h-b.w,w,b.w);
+      else if(i===1) g.fillRect(x+w-b.w,y,b.w,h); else g.fillRect(x,y,b.w,h);
+      return;
+    }
+    let a,e;
+    if(i===0){a=[x,y+b.w/2];e=[x+w,y+b.w/2];} else if(i===2){a=[x,y+h-b.w/2];e=[x+w,y+h-b.w/2];}
+    else if(i===1){a=[x+w-b.w/2,y];e=[x+w-b.w/2,y+h];} else {a=[x+b.w/2,y];e=[x+b.w/2,y+h];}
+    g.save(); g.strokeStyle=b.c; g.lineWidth=b.w; g.setLineDash(b.st==='dotted'?[b.w,b.w*1.5]:[b.w*3,b.w*3]);
+    g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(e[0],e[1]); g.stroke(); g.restore();
+  });
+}
+/* 文字：1文字ずつ、ブラウザがおいた位置にそのまま書く */
+function paintText(g,node){
+  const cs=getComputedStyle(node.parentElement), t=node.nodeValue;
+  if(!/\S/.test(t)) return;
+  g.font=cs.fontStyle+' '+cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily;
+  g.fillStyle=cs.color; g.textAlign='left'; g.textBaseline='alphabetic';
+  const asc=g.measureText('あ').fontBoundingBoxAscent, rg=document.createRange();
+  for(let i=0;i<t.length;){
+    const n=t.codePointAt(i)>0xffff?2:1, ch=t.substr(i,n);
+    if(/\S/.test(ch)){
+      rg.setStart(node,i); rg.setEnd(node,i+n);
+      const r=rg.getBoundingClientRect();
+      if(r.width>0){
+        if(asc!=null) g.fillText(ch,r.left,r.top+asc);
+        else { g.textBaseline='middle'; g.fillText(ch,r.left,r.top+r.height/2); }
+      }
+    }
+    i+=n;
+  }
+}
+function paintNode(g,node){
+  if(node.nodeType===3){ paintText(g,node); return; }
+  if(node.nodeType!==1) return;
+  const cs=getComputedStyle(node);
+  if(cs.display==='none'||cs.visibility==='hidden') return;
+  const r=node.getBoundingClientRect();
+  g.save();
+  if(cs.overflowX==='hidden'||cs.overflowY==='hidden'){ g.beginPath(); g.rect(r.left,r.top,r.width,r.height); g.clip(); }
+  paintBox(g,node,cs,r);
+  for(let c=node.firstChild;c;c=c.nextSibling) paintNode(g,c);
+  g.restore();
+}
+/* 1つの「紙のまとまり」を、A4たて1枚ぶん（ふちの余白12mm）に写す。長いときは、表の行の切れめで分ける */
+function slicePage(el,y0,y1,pxMm){
+  const W=Math.round(210/25.4*PDF_DPI), H=Math.round(297/25.4*PDF_DPI);
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  const g=cv.getContext('2d'), r=el.getBoundingClientRect(), k=(PDF_DPI/25.4)/pxMm;
+  g.fillStyle='#fff'; g.fillRect(0,0,W,H);
+  g.scale(k,k); g.translate(12*pxMm-r.left,12*pxMm-(r.top+y0));
+  g.beginPath(); g.rect(r.left,r.top+y0,r.width,y1-y0); g.clip();
+  paintNode(g,el);
+  const b=atob(cv.toDataURL('image/jpeg',.92).split(',')[1]), u=new Uint8Array(b.length);
+  for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i);
+  return {bytes:u,w:W,h:H};
+}
+function pageSlices(el,pxMm){
+  const r=el.getBoundingClientRect(), total=r.height, limit=273*pxMm, cuts=[];
+  el.querySelectorAll('tr').forEach(tr=>cuts.push(tr.getBoundingClientRect().bottom-r.top));
+  const out=[]; let y=0;
+  while(total-y>limit+0.5){
+    let e=y+limit;
+    const c=cuts.filter(v=>v>y+1&&v<=y+limit+0.5);
+    if(c.length) e=c[c.length-1];
+    out.push([y,e]); y=e;
+  }
+  out.push([y,total]);
+  return out;
+}
+function buildPdf(imgs){
+  const enc=new TextEncoder(), parts=[], off=[]; let len=0;
+  const put=d=>{ const u=typeof d==='string'?enc.encode(d):d; parts.push(u); len+=u.length; };
+  const obj=(n,body,stream)=>{ off[n]=len; put(n+' 0 obj\n'+body+'\n'); if(stream){ put('stream\n'); put(stream); put('\nendstream\n'); } put('endobj\n'); };
+  put('%PDF-1.4\n');
+  obj(1,'<</Type/Catalog/Pages 2 0 R>>');
+  obj(2,'<</Type/Pages/Count '+imgs.length+'/Kids['+imgs.map((_,i)=>(3+i*3)+' 0 R').join(' ')+']>>');
+  imgs.forEach((im,i)=>{
+    const p=3+i*3, c='q 595.28 0 0 841.89 0 0 cm /Im Do Q';
+    obj(p,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Resources<</XObject<</Im '+(p+2)+' 0 R>>>>/Contents '+(p+1)+' 0 R>>');
+    obj(p+1,'<</Length '+c.length+'>>',c);
+    obj(p+2,'<</Type/XObject/Subtype/Image/Width '+im.w+'/Height '+im.h+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+im.bytes.length+'>>',im.bytes);
+  });
+  const x=len, n=3+imgs.length*3;
+  put('xref\n0 '+n+'\n0000000000 65535 f \n');
+  for(let i=1;i<n;i++) put(String(off[i]).padStart(10,'0')+' 00000 n \n');
+  put('trailer\n<</Size '+n+'/Root 1 0 R>>\nstartxref\n'+x+'\n%%EOF');
+  return new Blob(parts,{type:'application/pdf'});
+}
+const pause=()=>new Promise(ok=>setTimeout(ok,0));
+function makePdf(name){
+  const job=++pdfJob, box=$('pdfBox'), msg=$('pdfMsg'), share=$('pdfShare');
+  pdfFile=null; share.hidden=true; box.hidden=false; msg.textContent='プリントを作っています…';
+  document.body.classList.add('pdfmode');
+  const done=()=>document.body.classList.remove('pdfmode');
+  const fail=()=>{ done(); msg.textContent='PDFを作れませんでした。Safariで開いて印刷してください。'; };
+  const ready=(document.fonts&&document.fonts.ready)?document.fonts.ready:Promise.resolve();
+  ready.then(async()=>{
+    const area=$('printArea'), pxMm=area.getBoundingClientRect().width/186, imgs=[];
+    const pages=[...area.querySelectorAll(':scope > .page')];
+    if(!pages.length){ done(); box.hidden=true; return; }
+    for(const el of pages){
+      for(const [a,b] of pageSlices(el,pxMm)){
+        if(job!==pdfJob){ done(); return; }
+        msg.textContent='プリントを作っています… '+(imgs.length+1)+'枚目';
+        await pause(); imgs.push(slicePage(el,a,b,pxMm));
+      }
+    }
+    done();
+    pdfFile=new File([buildPdf(imgs)],name+'.pdf',{type:'application/pdf'});
+    if(navigator.canShare&&navigator.canShare({files:[pdfFile]})){
+      msg.textContent='できました！下のボタンを押して、出てきた画面の「プリント」を選んでください。'; share.hidden=false;
+    } else msg.textContent='この端末では、アプリから印刷できません。Safariで開いて印刷してください。';
+  }).catch(fail);
+}
+$('pdfShare').onclick=()=>{
+  if(!pdfFile) return;
+  navigator.share({files:[pdfFile]}).catch(e=>{ if(e&&e.name!=='AbortError') $('pdfMsg').textContent='共有の画面を開けませんでした。Safariで開いて印刷してください。'; });
+};
+$('pdfClose').onclick=()=>{ pdfJob++; pdfFile=null; $('pdfBox').hidden=true; document.body.classList.remove('pdfmode'); };
+if(isHomeApp()){
+  ['v-print','v-ranking'].forEach(id=>{
+    const p=document.createElement('p'); p.className='homenote';
+    p.textContent='ホーム画面のアプリでは、PDFをつくります。そのあと出てくる画面で「プリント」をえらんでください。';
+    const bar=document.querySelector('#'+id+' .bar'); bar.parentNode.insertBefore(p,bar.nextSibling);
+  });
+}
+
 /* ---------- ランキング ---------- */
 const KEY='hyakumasu-ranking';
 let memory={};
@@ -450,7 +627,7 @@ $('rclear').onclick=()=>{
 };
 function printRank(ops){
   $('printArea').innerHTML=ops.map(op=>`<div class="page"><h2>100ます計算ランキング（${OPS[op].name}）</h2>${rankTable(op,false)}</div>`).join('');
-  prepared=true; window.print();
+  doPrint('100ます計算ランキング');
 }
 $('rprint').onclick=()=>printRank([$('rop').value]);
 $('rprintAll').onclick=()=>printRank(Object.keys(OPS));
@@ -474,7 +651,7 @@ function newSheet(){ sheet=makeProblem($('pop').value); $('preview').innerHTML=s
 $('pop').onchange=newSheet;
 $('pnew').onclick=newSheet;
 $('pans').onchange=()=>$('preview').innerHTML=sheets();
-$('pgo').onclick=()=>{ $('printArea').innerHTML=sheets(); prepared=true; window.print(); };
+$('pgo').onclick=()=>{ $('printArea').innerHTML=sheets(); doPrint('100ます計算プリント'); };
 
 /* ---------- 画面切りかえ ---------- */
 function show(v){
